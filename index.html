@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sound Meter">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Live Sound Meter</title>
+<style>
+:root{
+  --bg:#0d0f12; --panel:#15181d; --panel2:#1b1f25; --line:#262a31;
+  --text:#e7e9ec; --muted:#7f8691; --ok:#3ecf8e; --warn:#f0b03c; --bad:#ff5b5b; --accent:#8ab4ff;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);
+  font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;user-select:none;-webkit-user-select:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.num{font-variant-numeric:tabular-nums}
+
+header{display:flex;align-items:center;gap:8px;padding:10px 14px 8px}
+.brand{flex:1;font-weight:600;font-size:15px;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+.brand i{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
+body.live .brand i{background:var(--ok)}
+.pill{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;
+  padding:6px 12px;font-size:13px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pill.on{color:var(--text);border-color:#2f4a3b;background:#14231b}
+.pill.on .dot{background:var(--ok)}
+.dot{width:7px;height:7px;border-radius:50%;background:#3a3f47}
+.icon-btn{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--muted);border:1px solid var(--line);background:var(--panel)}
+.icon-btn svg{width:18px;height:18px}
+
+.tabs{display:flex;margin:0 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px}
+.tabs button{flex:1;padding:7px 0;border-radius:7px;color:var(--muted);font-size:14px}
+.tabs button.active{background:var(--panel2);color:var(--text);box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.view{flex:1;min-height:0;display:none;flex-direction:column;padding:14px;gap:12px}
+.view.active{display:flex}
+.plot{position:relative;min-height:0}
+.plot canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+/* Meter */
+.readout{text-align:center;padding-top:4px}
+.big{font-size:min(30vw,150px);font-weight:250;line-height:1;letter-spacing:-.03em;transition:color .3s}
+.unit{color:var(--muted);font-size:14px;display:flex;justify-content:center;gap:8px;align-items:center;margin-top:4px}
+.badge{font-size:11px;border:1px solid #4a3d22;color:var(--warn);border-radius:6px;padding:1px 6px}
+.status{height:20px;font-size:13px;margin-top:6px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+body.st-ok .big,body.st-ok .status{color:var(--ok)}
+body.st-high .big,body.st-high .status{color:var(--warn)}
+body.st-over .big,body.st-over .status{color:var(--bad)}
+#barWrap{height:46px}
+.stats{display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stats div{flex:1}
+.stats label{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.stats b{font-weight:500;font-size:18px}
+.ghost{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--muted)}
+#histWrap{flex:1;min-height:90px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.quick{display:flex;gap:10px}
+.stepper{flex:1;display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+.stepper label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:0 6px;flex:1}
+.stepper button{width:34px;height:34px;border-radius:8px;font-size:20px;color:var(--text);background:var(--panel2)}
+.stepper output{min-width:46px;text-align:center;font-variant-numeric:tabular-nums;font-size:16px}
+.stepper.off output{color:var(--muted);text-decoration:line-through}
+
+/* Spectrum */
+.specbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.specbar .pill{padding:6px 10px}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:2px}
+.seg button{padding:5px 9px;border-radius:7px;font-size:13px;color:var(--muted)}
+.seg button.active{background:var(--panel2);color:var(--text)}
+.specinfo{display:flex;gap:12px;align-items:baseline;font-size:14px;min-height:20px}
+.specinfo .spacer{flex:1}
+#ringLbl{color:var(--bad);font-weight:600}
+#specLvl{color:var(--muted)}
+body.st-over #specLvl{color:var(--bad)}
+.plots{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.plots .plot{flex:1 1 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#heatWrap{display:none}
+body.heat #heatWrap{display:block}
+.hint{font-size:12px;color:var(--muted);display:flex;justify-content:space-between}
+.frozen{color:var(--accent)}
+
+/* Over-limit edge glow: quiet, no sound */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;border-radius:0;opacity:0;transition:opacity .4s;
+  box-shadow:inset 0 0 0 2px rgba(255,91,91,.5),inset 0 0 50px 8px rgba(255,91,91,.35)}
+body.st-over.flash::after{opacity:1;animation:glow 1.6s ease-in-out infinite}
+@keyframes glow{0%,100%{opacity:.35}50%{opacity:1}}
+
+/* Settings sheet */
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:10}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:88dvh;overflow:auto;background:var(--panel);border-top:1px solid var(--line);
+  border-radius:16px 16px 0 0;padding:8px 18px calc(18px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .25s;z-index:11}
+body.settings .sheet-bg{display:block}
+body.settings .sheet{transform:none}
+.grab{width:40px;height:4px;border-radius:2px;background:#3a3f47;margin:4px auto 10px}
+.sheet h3{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin:18px 0 8px;font-weight:600}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row>span{flex:1}
+.row small{display:block;color:var(--muted);font-size:12px}
+.sw{width:44px;height:26px;border-radius:13px;background:#2a2f37;position:relative;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#cfd3d8;transition:transform .2s}
+.sw.on{background:var(--ok)}
+.sw.on::after{transform:translateX(18px)}
+.mini{display:flex;align-items:center;gap:4px}
+.mini button{width:32px;height:32px;border-radius:8px;background:var(--panel2);font-size:18px}
+.mini output{min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
+.calbox{display:flex;gap:8px;margin-top:8px}
+.calbox input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--text);font:inherit;padding:9px 10px;font-size:16px}
+.btn{background:var(--text);color:var(--bg);border-radius:9px;padding:9px 14px;font-weight:600;font-size:14px}
+.btn:disabled{opacity:.5}
+.note{color:var(--muted);font-size:12.5px;line-height:1.5;margin-top:8px}
+.done{display:block;width:100%;margin-top:18px;padding:12px;border-radius:10px;background:var(--panel2);font-weight:600}
+
+/* Start overlay */
+#start{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:20;padding:30px;text-align:center}
+body.live #start{display:none}
+#start h1{font-size:22px;font-weight:600}
+#start p{color:var(--muted);font-size:14px;max-width:300px}
+#startBtn{background:var(--ok);color:#06140d;font-weight:700;border-radius:999px;padding:14px 30px;font-size:16px}
+#err{color:var(--bad);font-size:13px;max-width:320px}
+
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
+  background:#262a31;color:var(--text);padding:9px 14px;border-radius:10px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:30;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%)}
+
+@media (orientation:landscape) and (max-height:500px){
+  .big{font-size:min(18vh,90px)}
+  .view{padding:8px 14px;gap:8px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><i></i>Sound Meter</div>
+  <button id="wakeBtn" class="pill" aria-pressed="false"><span class="dot"></span>Screen on</button>
+  <button id="setBtn" class="icon-btn" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+  </button>
+</header>
+
+<nav class="tabs">
+  <button data-tab="meter">Level</button>
+  <button data-tab="spectrum">Frequency</button>
+</nav>
+
+<main>
+  <section id="meter" class="view">
+    <div class="readout">
+      <div class="big num" id="lvl">--</div>
+      <div class="unit"><span id="unitLbl">dB(A) · Fast</span><span id="calBadge" class="badge">Not calibrated</span></div>
+      <div class="status" id="status"></div>
+    </div>
+    <div class="plot" id="barWrap"><canvas id="barC"></canvas></div>
+    <div class="stats">
+      <div><label>Leq</label><b class="num" id="leq">--</b></div>
+      <div><label>Max</label><b class="num" id="max">--</b></div>
+      <div><label>Time</label><b class="num" id="dur">0:00</b></div>
+      <button id="resetBtn" class="ghost">Reset</button>
+    </div>
+    <div class="plot" id="histWrap"><canvas id="histC"></canvas></div>
+    <div class="quick">
+      <div class="stepper" data-key="target" data-tog="targetOn"><label>Target</label><button data-d="-1">&minus;</button><output class="num"></output><button data-d="1">+</button></div>
+      <div class="stepper" data-key="limit" data-tog="limitOn"><label>Limit</label><button data-d="-1">&minus;</button><output class="num"></output><button data-d="1">+</button></div>
+    </div>
+  </section>
+
+  <section id="spectrum" class="view">
+    <div class="specbar">
+      <div class="seg" data-key="res">
+        <button data-v="0">Low</button><button data-v="1">Med</button><button data-v="2">High</button><button data-v="3">Max</button>
+      </div>
+      <button class="pill" data-toggle="hold"><span class="dot"></span>Hold</button>
+      <button class="pill" data-toggle="heat"><span class="dot"></span>Heat</button>
+    </div>
+    <div class="specinfo">
+      <span id="peakLbl" class="num">Peak --</span>
+      <span id="ringLbl" class="num"></span>
+      <span class="spacer"></span>
+      <span id="specLvl" class="num"></span>
+    </div>
+    <div class="plots">
+      <div class="plot" id="specWrap"><canvas id="specC"></canvas></div>
+      <div class="plot" id="heatWrap"><canvas id="heatC"></canvas></div>
+    </div>
+    <div class="hint"><span id="resHint"></span><span id="freezeHint">Tap graph to freeze</span></div>
+  </section>
+</main>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet">
+  <div class="grab"></div>
+
+  <h3>Measurement</h3>
+  <div class="row"><span>Weighting<small>A for speech and general level, C for bass-heavy music</small></span>
+    <div class="seg" data-key="weighting"><button data-v="A">A</button><button data-v="C">C</button><button data-v="Z">Z</button></div></div>
+  <div class="row"><span>Response<small>Fast 125 ms, Slow 1 s</small></span>
+    <div class="seg" data-key="response"><button data-v="fast">Fast</button><button data-v="slow">Slow</button></div></div>
+
+  <h3>Target and limit</h3>
+  <div class="row"><span>Target level</span><button class="sw" data-sw="targetOn"></button></div>
+  <div class="row"><span>Target dB</span><div class="mini" data-key="target"><button data-d="-1">&minus;</button><output></output><button data-d="1">+</button></div></div>
+  <div class="row"><span>Within &plusmn;<small>Shows green when this close to target</small></span><div class="mini" data-key="tol"><button data-d="-1">&minus;</button><output></output><button data-d="1">+</button></div></div>
+  <div class="row"><span>Limit</span><button class="sw" data-sw="limitOn"></button></div>
+  <div class="row"><span>Limit dB</span><div class="mini" data-key="limit"><button data-d="-1">&minus;</button><output></output><button data-d="1">+</button></div></div>
+  <div class="row"><span>Glow red over limit<small>Soft pulse on the screen edge, no sound</small></span><button class="sw" data-sw="flash"></button></div>
+
+  <h3>Calibration</h3>
+  <div class="row"><span>Offset<small id="calState">Not calibrated</small></span><div class="mini" data-key="offset"><button data-d="-1">&minus;</button><output></output><button data-d="1">+</button></div></div>
+  <div class="note">Put the phone right next to a real SPL meter, both on the same weighting. Play a steady sound (pink noise is best) at a normal service level. Type what the meter reads and tap Calibrate. The app averages 3 seconds.</div>
+  <div class="calbox">
+    <input id="calIn" type="number" inputmode="decimal" step="0.1" placeholder="Meter reads, e.g. 85.0">
+    <button class="btn" id="calBtn">Calibrate</button>
+  </div>
+  <button class="ghost" id="calReset" style="margin-top:10px">Reset calibration</button>
+  <div class="note">Phone mics are not lab mics. Calibrate per phone, and expect the reading to drift a few dB at very low or very high frequencies. Keep the phone case off the mic hole.</div>
+
+  <button class="done" id="doneBtn">Done</button>
+</div>
+
+<div id="start">
+  <h1>Sound Meter</h1>
+  <p>Level meter and live frequency graph. Uses the microphone. Nothing is recorded or sent anywhere.</p>
+  <button id="startBtn">Start listening</button>
+  <div id="err"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const body = document.body;
+
+/* ---------- Settings ---------- */
+const KEY = 'soundmeter.v1';
+const DEF = { weighting:'A', response:'fast', offset:105, calibrated:false,
+  target:85, tol:3, targetOn:true, limit:95, limitOn:true, flash:true,
+  res:2, heat:false, hold:true, tab:'meter' };
+const LIM = { target:[30,130,1], limit:[30,130,1], tol:[1,10,1], offset:[0,200,0.5] };
+let S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
+
+/* ---------- Constants ---------- */
+// Blackman window, one-sided spectrum: mean(x^2) = 2 * sum|X|^2 / mean(w^2)
+const KC = 2 / 0.3046;
+const RES = [ {fft:2048, n:6,  name:'1/6 oct'}, {fft:4096, n:12, name:'1/12 oct'},
+              {fft:8192, n:24, name:'1/24 oct'}, {fft:16384, n:48, name:'1/48 oct'} ];
+const FMIN = 20, FMAX = 20000, OCT = Math.log2(FMAX/FMIN);
+const SPEC_TOP = 110, SPEC_BOT = 10;           // spectrum y range (dB, calibrated)
+const BAR_LO = 30, BAR_HI = 120;               // level bar range
+const HIST_SEC = 120, HIST_STEP = 0.25, HIST_N = HIST_SEC / HIST_STEP;
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+
+const dB = p => 10 * Math.log10(p > 1e-20 ? p : 1e-20);
+const clamp = (v,a,b) => v < a ? a : v > b ? b : v;
+const fmtHz = f => f >= 1000 ? (f/1000).toFixed(f >= 10000 ? 1 : 2) + ' kHz' : Math.round(f) + ' Hz';
+const note = f => { const n = Math.round(12*Math.log2(f/440) + 69); return NOTES[(n%12+12)%12] + (Math.floor(n/12) - 1); };
+
+function weightA(f){ const f2=f*f;
+  const r = (12194**2 * f2*f2) / ((f2+20.6**2) * Math.sqrt((f2+107.7**2)*(f2+737.9**2)) * (f2+12194**2));
+  return 20*Math.log10(r) + 2.0; }
+function weightC(f){ const f2=f*f;
+  const r = (12194**2 * f2) / ((f2+20.6**2) * (f2+12194**2));
+  return 20*Math.log10(r) + 0.062; }
+
+/* ---------- Audio state ---------- */
+let ctx, stream, src, meterAn, specAn, mBuf, sBuf, wTab = {};
+let running = false;
+let Pavg = 0, E = 0, T = 0, Lmax = -Infinity, Lraw = -Infinity;
+let hist = new Float32Array(HIST_N).fill(NaN), histIdx = 0, histAccP = 0, histAccT = 0;
+let cal = null;
+let status = '', overUntil = 0, lastText = 0;
+
+async function start(){
+  $('#err').textContent = '';
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $('#err').textContent = 'Microphone not available. The page must be opened over https (GitHub Pages is fine).';
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 } });
+  } catch(e) {
+    $('#err').textContent = 'Microphone permission was blocked. Allow it in the browser settings and try again.';
+    return;
+  }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  src = ctx.createMediaStreamSource(stream);
+  meterAn = ctx.createAnalyser(); meterAn.fftSize = 4096; meterAn.smoothingTimeConstant = 0;
+  specAn = ctx.createAnalyser(); specAn.smoothingTimeConstant = 0;
+  src.connect(meterAn); src.connect(specAn);
+  // Silent path to the output so every browser keeps the graph running
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  meterAn.connect(mute); mute.connect(ctx.destination);
+
+  mBuf = new Float32Array(meterAn.frequencyBinCount);
+  const bin = ctx.sampleRate / meterAn.fftSize;
+  for (const w of ['A','C','Z']) {
+    const t = new Float32Array(mBuf.length);
+    for (let k = 1; k < t.length; k++) {
+      const f = k * bin;
+      t[k] = w === 'Z' ? 1 : Math.pow(10, (w === 'A' ? weightA(f) : weightC(f)) / 10);
+    }
+    wTab[w] = t;
+  }
+  setupSpec();
+  stream.getAudioTracks()[0].addEventListener('ended', () => toast('Microphone stopped. Reload to restart.'));
+  running = true;
+  body.classList.add('live');
+  resetStats();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (ctx && ctx.state !== 'running') ctx.resume();
+    if (wantWake && !wakeLock) requestWake();
+  }
+});
+
+function resetStats(){ E = 0; T = 0; Lmax = -Infinity; }
+
+/* ---------- Level measurement ---------- */
+function measure(dt){
+  meterAn.getFloatFrequencyData(mBuf);
+  const w = wTab[S.weighting];
+  let P = 0;
+  for (let k = 1; k < mBuf.length; k++) { const v = mBuf[k]; if (v > -250) P += Math.pow(10, v/10) * w[k]; }
+  P *= KC;
+  const tau = S.response === 'fast' ? 0.125 : 1.0;
+  Pavg = Pavg > 0 ? Pavg + (P - Pavg) * (1 - Math.exp(-dt/tau)) : P;
+  Lraw = dB(Pavg);
+
+  E += P * dt; T += dt;
+  if (T > 0.5 && Lraw > Lmax) Lmax = Lraw;
+
+  histAccP += P * dt; histAccT += dt;
+  if (histAccT >= HIST_STEP) { hist[histIdx] = dB(histAccP / histAccT); histIdx = (histIdx + 1) % HIST_N; histAccP = histAccT = 0; }
+
+  if (cal) { cal.E += P * dt; cal.T += dt; if (cal.T >= 3) finishCal(); else $('#calBtn').textContent = 'Measuring ' + Math.ceil(3 - cal.T) + 's'; }
+
+  // Status with a short hold so it doesn't flicker
+  const L = Lraw + S.offset, now = performance.now();
+  let st = '';
+  if (S.limitOn && L >= S.limit) { st = 'over'; overUntil = now + 1200; }
+  else if (now < overUntil) st = 'over';
+  else if (S.targetOn && Math.abs(L - S.target) <= S.tol) st = 'ok';
+  else if (S.targetOn && L > S.target + S.tol) st = 'high';
+  if (st !== status) {
+    body.classList.remove('st-' + status); status = st; if (st) body.classList.add('st-' + st);
+    $('#status').textContent = { over:'Over limit', ok:'On target', high:'Above target', '':'' }[st];
+  }
+
+  if (now - lastText > 160) {
+    lastText = now;
+    const txt = L.toFixed(1);
+    $('#lvl').textContent = txt;
+    $('#specLvl').textContent = txt + ' dB(' + S.weighting + ')';
+    $('#leq').textContent = T > 0.5 ? (dB(E / T) + S.offset).toFixed(1) : '--';
+    $('#max').textContent = isFinite(Lmax) ? (Lmax + S.offset).toFixed(1) : '--';
+    const s = Math.floor(T); $('#dur').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+  }
+}
+
+function finishCal(){
+  const ref = cal.ref, meas = dB(cal.E / cal.T);
+  cal = null;
+  S.offset = Math.round((ref - meas) * 10) / 10; S.calibrated = true; save(); render();
+  $('#calBtn').disabled = false; $('#calBtn').textContent = 'Calibrate';
+  toast('Calibrated to ' + ref.toFixed(1) + ' dB');
+}
+
+/* ---------- Spectrum ---------- */
+let bands = [], lvl, disp, hold, holdT, binHz, colMap = null;
+let ring = { band:-1, t:0 }, frozen = false;
+
+function setupSpec(){
+  const r = RES[S.res];
+  specAn.fftSize = r.fft;
+  sBuf = new Float32Array(specAn.frequencyBinCount);
+  binHz = ctx.sampleRate / r.fft;
+  const nb = Math.ceil(OCT * r.n);
+  bands = [];
+  for (let i = 0; i < nb; i++) {
+    const lo = FMIN * 2 ** (i / r.n), hi = FMIN * 2 ** ((i + 1) / r.n), fc = Math.sqrt(lo * hi);
+    bands.push({ fc, kLo: Math.ceil(lo / binHz), kHi: Math.min(sBuf.length - 1, Math.floor(hi / binHz)), kN: Math.round(fc / binHz) });
+  }
+  lvl = new Float32Array(nb).fill(-50);
+  disp = new Float32Array(nb).fill(-50);
+  hold = new Float32Array(nb).fill(-50);
+  holdT = new Float64Array(nb);
+  colMap = null;
+  $('#resHint').textContent = r.name + ' · ' + r.fft + ' pt FFT · ' + binHz.toFixed(1) + ' Hz bins';
+}
+
+function analyseSpec(dt, now){
+  specAn.getFloatFrequencyData(sBuf);
+  const aUp = 1 - Math.exp(-dt / 0.03), aDn = 1 - Math.exp(-dt / 0.25);
+  for (let i = 0; i < bands.length; i++) {
+    const b = bands[i]; let p = 0;
+    if (b.kHi >= b.kLo) { for (let k = b.kLo; k <= b.kHi; k++) p += Math.pow(10, sBuf[k] / 10); }
+    else p = Math.pow(10, sBuf[b.kN] / 10);
+    const v = dB(p * KC) + S.offset;
+    lvl[i] = v;
+    disp[i] += (v - disp[i]) * (v > disp[i] ? aUp : aDn);
+    if (disp[i] >= hold[i]) { hold[i] = disp[i]; holdT[i] = now; }
+    else if (now - holdT[i] > 1500) hold[i] = Math.max(disp[i], hold[i] - 10 * dt);
+  }
+
+  // Dominant peak, with exact frequency from the raw FFT bins
+  let bi = 0; for (let i = 1; i < bands.length; i++) if (disp[i] > disp[bi]) bi = i;
+  const fPeak = exactFreq(bi);
+  $('#peakLbl').textContent = 'Peak ' + fmtHz(fPeak) + ' · ' + note(fPeak);
+
+  // Feedback / ringing: a narrow peak that stands well clear of its neighbours and stays put
+  const n = RES[S.res].n, wHalf = Math.max(2, Math.round(n / 2));
+  let best = -1, bestProm = 0;
+  for (let i = 2; i < bands.length - 2; i++) {
+    if (disp[i] < disp[i-1] || disp[i] < disp[i+1] || disp[i] < 55) continue;
+    let s = 0, c = 0;
+    for (let j = i - wHalf; j <= i + wHalf; j++) {
+      if (j < 0 || j >= bands.length || Math.abs(j - i) <= 1) continue; s += disp[j]; c++;
+    }
+    const prom = disp[i] - s / c;
+    if (prom > bestProm) { bestProm = prom; best = i; }
+  }
+  if (best >= 0 && bestProm >= 14) {
+    if (ring.band >= 0 && Math.abs(best - ring.band) <= 1) ring.t += dt; else ring.t = 0;
+    ring.band = best;
+  } else { ring.t = Math.max(0, ring.t - dt * 2); if (ring.t === 0) ring.band = -1; }
+  const ringing = ring.band >= 0 && ring.t > 0.6;
+  $('#ringLbl').textContent = ringing ? 'Ringing ' + fmtHz(exactFreq(ring.band)) : '';
+  return ringing;
+}
+
+function exactFreq(i){
+  const b = bands[i];
+  let lo = b.kLo, hi = b.kHi; if (hi < lo) lo = hi = b.kN;
+  let k = lo; for (let j = lo + 1; j <= hi; j++) if (sBuf[j] > sBuf[k]) k = j;
+  if (k > 0 && k < sBuf.length - 1) {
+    const a = sBuf[k-1], m = sBuf[k], c = sBuf[k+1], d = a - 2*m + c;
+    if (d < 0) return (k + 0.5 * (a - c) / d) * binHz;
+  }
+  return k * binHz;
+}
+
+/* ---------- Drawing ---------- */
+const DPR = () => window.devicePixelRatio || 1;
+function fit(c){
+  const r = c.getBoundingClientRect(), d = DPR();
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
+  return false;
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { ok:css('--ok'), warn:css('--warn'), bad:css('--bad'), text:css('--text'), muted:css('--muted'), line:css('--line'), accent:css('--accent') };
+const statusColor = () => ({ ok:C.ok, high:C.warn, over:C.bad })[status] || C.text;
+
+function drawBar(){
+  const c = $('#barC'), g = c.getContext('2d'); fit(c);
+  const W = c.width, H = c.height, d = DPR();
+  g.clearRect(0, 0, W, H);
+  const x = v => clamp((v - BAR_LO) / (BAR_HI - BAR_LO), 0, 1) * W;
+  const ty = 4*d, th = H - 22*d;
+  g.fillStyle = '#1b1f25'; roundRect(g, 0, ty, W, th, 6*d); g.fill();
+  if (S.targetOn) { g.fillStyle = 'rgba(62,207,142,.18)'; g.fillRect(x(S.target - S.tol), ty, x(S.target + S.tol) - x(S.target - S.tol), th); }
+  const L = Lraw + S.offset;
+  g.save(); roundRect(g, 0, ty, W, th, 6*d); g.clip();
+  g.fillStyle = statusColor(); g.globalAlpha = .85; g.fillRect(0, ty, x(L), th); g.restore();
+  if (isFinite(Lmax)) { g.fillStyle = C.text; g.fillRect(x(Lmax + S.offset) - d, ty, 2*d, th); }
+  if (S.limitOn) { g.fillStyle = C.bad; g.fillRect(x(S.limit) - 1.5*d, ty - 3*d, 3*d, th + 6*d); }
+  g.fillStyle = C.muted; g.font = `${11*d}px system-ui`; g.textBaseline = 'bottom';
+  for (let v = BAR_LO; v <= BAR_HI; v += 10) {
+    g.textAlign = v === BAR_LO ? 'left' : v === BAR_HI ? 'right' : 'center';
+    g.fillText(v, x(v), H);
+  }
+}
+
+function drawHist(){
+  const c = $('#histC'), g = c.getContext('2d'); fit(c);
+  const W = c.width, H = c.height, d = DPR(), lo = 30, hi = 120;
+  const y = v => H - clamp((v - lo) / (hi - lo), 0, 1) * H;
+  g.clearRect(0, 0, W, H);
+  g.font = `${10*d}px system-ui`; g.fillStyle = C.muted; g.textBaseline = 'middle';
+  g.strokeStyle = C.line; g.lineWidth = d;
+  for (let v = 40; v < hi; v += 20) { g.beginPath(); g.moveTo(0, y(v)); g.lineTo(W, y(v)); g.stroke(); g.fillText(v, 6*d, y(v) - 7*d); }
+  if (S.targetOn) { g.fillStyle = 'rgba(62,207,142,.12)'; g.fillRect(0, y(S.target + S.tol), W, y(S.target - S.tol) - y(S.target + S.tol)); }
+  if (S.limitOn) { g.strokeStyle = 'rgba(255,91,91,.7)'; g.setLineDash([4*d, 4*d]); g.beginPath(); g.moveTo(0, y(S.limit)); g.lineTo(W, y(S.limit)); g.stroke(); g.setLineDash([]); }
+  g.beginPath(); let pen = false;
+  for (let i = 0; i < HIST_N; i++) {
+    const v = hist[(histIdx + i) % HIST_N]; const px = i / (HIST_N - 1) * W;
+    if (isNaN(v)) { pen = false; continue; }
+    const py = y(v + S.offset); pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+  }
+  g.strokeStyle = C.accent; g.lineWidth = 1.6*d; g.lineJoin = 'round'; g.stroke();
+  g.fillStyle = C.muted; g.textAlign = 'right'; g.textBaseline = 'bottom';
+  g.fillText('2 min', W - 6*d, H - 4*d); g.textAlign = 'left';
+}
+
+const fx = (f, W) => Math.log2(f / FMIN) / OCT * W;
+function drawSpec(ringing){
+  const c = $('#specC'), g = c.getContext('2d'); fit(c);
+  const W = c.width, H = c.height, d = DPR(), padB = 16*d;
+  const ph = H - padB;
+  const y = v => clamp((SPEC_TOP - v) / (SPEC_TOP - SPEC_BOT), 0, 1) * ph;
+  g.clearRect(0, 0, W, H);
+  g.lineWidth = d; g.font = `${10*d}px system-ui`;
+  // grid
+  g.strokeStyle = 'rgba(255,255,255,.04)';
+  for (let dec = 10; dec <= 10000; dec *= 10) for (let m = 2; m <= 9; m++) { const f = dec * m; if (f < FMIN || f > FMAX) continue; const X = fx(f, W); g.beginPath(); g.moveTo(X, 0); g.lineTo(X, ph); g.stroke(); }
+  g.strokeStyle = C.line; g.fillStyle = C.muted; g.textAlign = 'center'; g.textBaseline = 'bottom';
+  for (const [f, t] of [[50,'50'],[100,'100'],[200,'200'],[500,'500'],[1000,'1k'],[2000,'2k'],[5000,'5k'],[10000,'10k']]) {
+    const X = fx(f, W); g.beginPath(); g.moveTo(X, 0); g.lineTo(X, ph); g.stroke(); g.fillText(t, X, H - 2*d);
+  }
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  for (let v = SPEC_BOT + 20; v < SPEC_TOP; v += 20) { g.beginPath(); g.moveTo(0, y(v)); g.lineTo(W, y(v)); g.stroke(); g.fillText(v, 4*d, y(v) - 7*d); }
+
+  if (!bands.length) return;
+  // spectrum fill
+  const grad = g.createLinearGradient(0, 0, 0, ph);
+  grad.addColorStop(0, 'rgba(138,180,255,.55)'); grad.addColorStop(1, 'rgba(138,180,255,.04)');
+  g.beginPath(); g.moveTo(0, ph);
+  for (let i = 0; i < bands.length; i++) g.lineTo(fx(bands[i].fc, W), y(disp[i]));
+  g.lineTo(W, ph); g.closePath(); g.fillStyle = grad; g.fill();
+  g.beginPath();
+  for (let i = 0; i < bands.length; i++) { const X = fx(bands[i].fc, W), Y = y(disp[i]); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }
+  g.strokeStyle = C.accent; g.lineWidth = 1.5*d; g.lineJoin = 'round'; g.stroke();
+  if (S.hold) {
+    g.beginPath();
+    for (let i = 0; i < bands.length; i++) { const X = fx(bands[i].fc, W), Y = y(hold[i]); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }
+    g.strokeStyle = 'rgba(231,233,236,.45)'; g.lineWidth = d; g.stroke();
+  }
+  if (ringing) {
+    const X = fx(bands[ring.band].fc, W);
+    g.strokeStyle = C.bad; g.lineWidth = 1.5*d; g.setLineDash([3*d, 3*d]);
+    g.beginPath(); g.moveTo(X, 0); g.lineTo(X, ph); g.stroke(); g.setLineDash([]);
+  }
+  if (frozen) { g.fillStyle = C.accent; g.textAlign = 'right'; g.textBaseline = 'top'; g.font = `600 ${11*d}px system-ui`; g.fillText('FROZEN', W - 8*d, 8*d); }
+}
+
+// Heat map colour scale
+const LUT = (() => {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 1;
+  const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 256, 0);
+  [[0,'#0f1115'],[.2,'#172463'],[.45,'#6b2a8f'],[.7,'#e0573a'],[.88,'#f7b640'],[1,'#fff3b0']].forEach(([o,c]) => gr.addColorStop(o,c));
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 1); return g.getImageData(0, 0, 256, 1).data;
+})();
+let heatRow = null;
+function drawHeat(){
+  const c = $('#heatC'), g = c.getContext('2d');
+  if (fit(c) || !colMap || colMap.length !== c.width) {
+    colMap = new Float32Array(c.width);
+    const r = RES[S.res];
+    for (let x = 0; x < c.width; x++) { const f = FMIN * 2 ** (x / c.width * OCT); colMap[x] = clamp(Math.log2(f / FMIN) * r.n - 0.5, 0, bands.length - 1); }
+    heatRow = g.createImageData(c.width, 1);
+    g.fillStyle = '#0f1115'; g.fillRect(0, 0, c.width, c.height);
+  }
+  const W = c.width, H = c.height;
+  g.drawImage(c, 0, 0, W, H - 1, 0, 1, W, H - 1);
+  const px = heatRow.data, lo = 20, hi = 100;
+  for (let x = 0; x < W; x++) {
+    const fi = colMap[x], i = fi | 0, t = fi - i, j = Math.min(i + 1, bands.length - 1);
+    const v = disp[i] * (1 - t) + disp[j] * t;
+    const k = (clamp((v - lo) / (hi - lo), 0, 1) * 255 | 0) * 4;
+    px[x*4] = LUT[k]; px[x*4+1] = LUT[k+1]; px[x*4+2] = LUT[k+2]; px[x*4+3] = 255;
+  }
+  g.putImageData(heatRow, 0, 0);
+}
+
+function roundRect(g, x, y, w, h, r){ g.beginPath(); g.moveTo(x+r, y); g.arcTo(x+w, y, x+w, y+h, r); g.arcTo(x+w, y+h, x, y+h, r); g.arcTo(x, y+h, x, y, r); g.arcTo(x, y, x+w, y, r); g.closePath(); }
+
+/* ---------- Loop ---------- */
+let last = 0, ringing = false;
+function frame(t){
+  requestAnimationFrame(frame);
+  const dt = last ? Math.min((t - last) / 1000, 0.25) : 1/60; last = t;
+  if (!running) return;
+  measure(dt);
+  if (S.tab === 'meter') { drawBar(); drawHist(); }
+  else {
+    if (!frozen) ringing = analyseSpec(dt, t);
+    drawSpec(ringing);
+    if (S.heat && !frozen) drawHeat();
+  }
+}
+requestAnimationFrame(frame);
+
+/* ---------- Wake lock ---------- */
+let wakeLock = null, wantWake = false;
+async function requestWake(){
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch(e) { wakeLock = null; }
+}
+$('#wakeBtn').addEventListener('click', async () => {
+  if (!('wakeLock' in navigator)) { toast('This browser cannot keep the screen on. Update iOS / Chrome, or set auto-lock to Never.'); return; }
+  wantWake = !wantWake;
+  if (wantWake) { await requestWake(); if (!wakeLock) { wantWake = false; toast('Could not keep the screen on'); } else toast('Screen will stay on'); }
+  else if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  $('#wakeBtn').classList.toggle('on', wantWake);
+  $('#wakeBtn').setAttribute('aria-pressed', wantWake);
+});
+
+/* ---------- UI binding ---------- */
+function render(){
+  $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
+  $$('.view').forEach(v => v.classList.toggle('active', v.id === S.tab));
+  $$('.seg[data-key]').forEach(s => s.querySelectorAll('button').forEach(b => b.classList.toggle('active', String(S[s.dataset.key]) === b.dataset.v)));
+  $$('[data-toggle]').forEach(b => b.classList.toggle('on', !!S[b.dataset.toggle]));
+  $$('[data-sw]').forEach(b => b.classList.toggle('on', !!S[b.dataset.sw]));
+  $$('.stepper,.mini').forEach(s => {
+    const k = s.dataset.key, v = S[k];
+    s.querySelector('output').textContent = k === 'offset' ? v.toFixed(1) : k === 'tol' ? '±' + v : v;
+    if (s.dataset.tog) s.classList.toggle('off', !S[s.dataset.tog]);
+  });
+  body.classList.toggle('heat', !!S.heat);
+  body.classList.toggle('flash', !!S.flash);
+  $('#unitLbl').textContent = 'dB(' + S.weighting + ') · ' + (S.response === 'fast' ? 'Fast' : 'Slow');
+  $('#calBadge').style.display = S.calibrated ? 'none' : '';
+  $('#calState').textContent = S.calibrated ? 'Calibrated' : 'Not calibrated, readings are approximate';
+}
+
+$$('.tabs button').forEach(b => b.addEventListener('click', () => { S.tab = b.dataset.tab; save(); render(); }));
+$$('.seg[data-key]').forEach(s => s.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = s.dataset.key; S[k] = k === 'res' ? +b.dataset.v : b.dataset.v;
+  if (k === 'res' && running) setupSpec();
+  if (k === 'weighting' || k === 'response') Pavg = 0;
+  save(); render();
+}));
+$$('[data-toggle]').forEach(b => b.addEventListener('click', () => { S[b.dataset.toggle] = !S[b.dataset.toggle]; if (b.dataset.toggle === 'heat') colMap = null; save(); render(); }));
+$$('[data-sw]').forEach(b => b.addEventListener('click', () => { S[b.dataset.sw] = !S[b.dataset.sw]; save(); render(); }));
+$$('.stepper,.mini').forEach(s => {
+  s.addEventListener('click', e => {
+    const b = e.target.closest('button[data-d]'); if (!b) return;
+    const k = s.dataset.key, [mn, mx, st] = LIM[k];
+    S[k] = Math.round(clamp(S[k] + (+b.dataset.d) * st, mn, mx) * 10) / 10;
+    if (k === 'offset') S.calibrated = true;
+    save(); render();
+  });
+  // Tap the label on the main screen to switch target / limit on or off
+  const lab = s.querySelector('label');
+  if (lab && s.dataset.tog) lab.addEventListener('click', () => { S[s.dataset.tog] = !S[s.dataset.tog]; save(); render(); });
+});
+
+$('#resetBtn').addEventListener('click', () => { resetStats(); hist.fill(NaN); toast('Leq and Max reset'); });
+$('#specWrap').addEventListener('click', () => { frozen = !frozen; $('#freezeHint').textContent = frozen ? 'Frozen, tap to resume' : 'Tap graph to freeze'; $('#freezeHint').classList.toggle('frozen', frozen); });
+
+const openSheet = o => body.classList.toggle('settings', o);
+$('#setBtn').addEventListener('click', () => openSheet(true));
+$('#sheetBg').addEventListener('click', () => openSheet(false));
+$('#doneBtn').addEventListener('click', () => openSheet(false));
+
+$('#calBtn').addEventListener('click', () => {
+  const ref = parseFloat($('#calIn').value);
+  if (!running) { toast('Start listening first'); return; }
+  if (!(ref > 20 && ref < 140)) { toast('Enter the reading from the reference meter'); return; }
+  cal = { ref, E:0, T:0 }; $('#calBtn').disabled = true; $('#calIn').blur();
+});
+$('#calReset').addEventListener('click', () => { S.offset = DEF.offset; S.calibrated = false; save(); render(); toast('Calibration reset'); });
+
+$('#startBtn').addEventListener('click', start);
+
+let toastT;
+function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+
+render();
+})();
+</script>
+</body>
+</html>
